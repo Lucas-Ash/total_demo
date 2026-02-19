@@ -1,0 +1,54 @@
+---
+- name: Install postgresql packages (Debian)
+  ansible.builtin.apt:
+    name:
+      - postgresql
+      - postgresql-contrib
+      - python3-psycopg2
+    update_cache: true
+    state: present
+  when: ansible_os_family == "Debian"
+
+- name: Install postgresql packages (RedHat)
+  ansible.builtin.dnf:
+    name:
+      - postgresql-server
+      - postgresql-contrib
+      - python3-psycopg2
+    state: present
+  when: ansible_os_family == "RedHat"
+
+- name: Initialize PostgreSQL cluster (RedHat only)
+  ansible.builtin.command: postgresql-setup --initdb
+  args:
+    creates: /var/lib/pgsql/data/PG_VERSION
+  when: ansible_os_family == "RedHat"
+
+- name: Ensure postgres is enabled and started
+  ansible.builtin.systemd:
+    name: "{{ 'postgresql' if ansible_os_family == 'Debian' else 'postgresql' }}"
+    state: started
+    enabled: true
+
+- name: Set postgres password auth on Debian
+  ansible.builtin.lineinfile:
+    path: /etc/postgresql/16/main/pg_hba.conf
+    regexp: '^local\s+all\s+all\s+'
+    line: 'local   all             all                                     scram-sha-256'
+  when: ansible_os_family == "Debian"
+  notify: Restart postgresql
+
+- name: Set postgres password auth on RedHat
+  ansible.builtin.lineinfile:
+    path: /var/lib/pgsql/data/pg_hba.conf
+    regexp: '^local\s+all\s+all\s+'
+    line: 'local   all             all                                     scram-sha-256'
+  when: ansible_os_family == "RedHat"
+  notify: Restart postgresql
+
+- name: Ensure postgres user password
+  become_user: postgres
+  community.postgresql.postgresql_user:
+    name: postgres
+    password: postgres
+    role_attr_flags: SUPERUSER
