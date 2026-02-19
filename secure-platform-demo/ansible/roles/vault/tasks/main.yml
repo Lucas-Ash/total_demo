@@ -1,0 +1,76 @@
+---
+- name: Create vault user
+  ansible.builtin.user:
+    name: vault
+    system: true
+    shell: /usr/sbin/nologin
+    home: /etc/vault.d
+
+- name: Create vault directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: vault
+    group: vault
+    mode: "0750"
+  loop:
+    - /etc/vault.d
+    - /opt/vault
+    - /var/log/vault
+
+- name: Install prerequisites (Debian)
+  ansible.builtin.apt:
+    name:
+      - curl
+      - unzip
+    update_cache: true
+    state: present
+  when: ansible_os_family == "Debian"
+
+- name: Install prerequisites (RedHat)
+  ansible.builtin.dnf:
+    name:
+      - curl
+      - unzip
+    state: present
+  when: ansible_os_family == "RedHat"
+
+- name: Download vault binary
+  ansible.builtin.get_url:
+    url: "https://releases.hashicorp.com/vault/{{ vault_version }}/vault_{{ vault_version }}_linux_amd64.zip"
+    dest: /tmp/vault.zip
+    mode: "0644"
+
+- name: Unarchive vault
+  ansible.builtin.unarchive:
+    src: /tmp/vault.zip
+    dest: /usr/local/bin
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install vault config
+  ansible.builtin.template:
+    src: vault.hcl.j2
+    dest: /etc/vault.d/vault.hcl
+    owner: vault
+    group: vault
+    mode: "0640"
+  notify: Restart vault
+
+- name: Install vault systemd service
+  ansible.builtin.copy:
+    src: vault.service
+    dest: /etc/systemd/system/vault.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart vault
+
+- name: Start and enable vault
+  ansible.builtin.systemd:
+    name: vault
+    state: started
+    enabled: true
+    daemon_reload: true

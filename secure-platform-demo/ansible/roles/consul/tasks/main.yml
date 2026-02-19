@@ -1,0 +1,86 @@
+---
+- name: Create consul user
+  ansible.builtin.user:
+    name: consul
+    system: true
+    shell: /usr/sbin/nologin
+    home: /etc/consul.d
+
+- name: Create consul directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: consul
+    group: consul
+    mode: "0750"
+  loop:
+    - /etc/consul.d
+    - /opt/consul
+
+- name: Install prerequisites (Debian)
+  ansible.builtin.apt:
+    name:
+      - curl
+      - unzip
+    update_cache: true
+    state: present
+  when: ansible_os_family == "Debian"
+
+- name: Install prerequisites (RedHat)
+  ansible.builtin.dnf:
+    name:
+      - curl
+      - unzip
+    state: present
+  when: ansible_os_family == "RedHat"
+
+- name: Download consul binary
+  ansible.builtin.get_url:
+    url: "https://releases.hashicorp.com/consul/{{ consul_version }}/consul_{{ consul_version }}_linux_amd64.zip"
+    dest: /tmp/consul.zip
+    mode: "0644"
+
+- name: Unarchive consul
+  ansible.builtin.unarchive:
+    src: /tmp/consul.zip
+    dest: /usr/local/bin
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install consul config
+  ansible.builtin.template:
+    src: consul.hcl.j2
+    dest: /etc/consul.d/consul.hcl
+    owner: consul
+    group: consul
+    mode: "0640"
+  notify: Restart consul
+
+- name: Install consul systemd service
+  ansible.builtin.copy:
+    src: consul.service
+    dest: /etc/systemd/system/consul.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart consul
+
+- name: Start and enable consul
+  ansible.builtin.systemd:
+    name: consul
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Ensure consul acl bootstrap token file exists
+  ansible.builtin.file:
+    path: /etc/consul.d/bootstrap.token
+    state: touch
+    owner: consul
+    group: consul
+    mode: "0600"
+
+- name: Flush handlers
+  ansible.builtin.meta: flush_handlers
